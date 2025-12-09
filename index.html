@@ -1,0 +1,1645 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>FocusED — Integrated (Updated)</title>
+
+<!-- Preserved original head content -->
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>FocusED — Integrated (Updated)</title>
+
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/lucide-static@0.1.25/dist/style.css" />
+<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/gsap.min.js">
+
+/* ==== Enhanced Lootbox Animation (Glow + Burst) ==== */
+function playLootboxAnimation(rarity){
+  const modal = safeGet('lootModal');
+  const inner = safeGet('lootInner');
+  if(!modal || !inner) return;
+  const colors = {N:'#9ca3af',R:'#3b82f6',SR:'#8b5cf6',SSR:'#f59e0b',UR:'#ef4444'};
+  const c = colors[rarity] || '#fff';
+
+  inner.style.boxShadow = `0 0 40px ${c}`;
+  try{
+    gsap.fromTo(inner, {scale:0.6, opacity:0}, {scale:1.1, opacity:1, duration:0.4, ease:'back.out(1.8)'});
+    gsap.to(inner, {scale:1, duration:0.25, delay:0.35});
+  }catch(e){}
+}
+
+/* ==== Add Shop Categories ==== */
+function groupStoreItems(items){
+  return {
+    lootbox: items.filter(i=>String(i.id).startsWith('1')),
+    boosts: items.filter(i=>String(i.id).startsWith('2')),
+    pets: items.filter(i=>String(i.id).startsWith('3')),
+    badges: items.filter(i=>String(i.id).startsWith('4')),
+    partner: items.filter(i=>String(i.id).startsWith('5')),
+  };
+}
+
+/* ==== Render Store with Categories ==== */
+function renderStore(){
+  const el = safeGet('storeItems');
+  if(!el) return;
+  el.innerHTML='';
+  const token = localStorage.getItem('TOKEN');
+  FakeServer.api('/store','GET',null,token).then(res=>{
+    if(res.error){ el.innerHTML='<div style="opacity:.8">Cần đăng nhập để sử dụng cửa hàng</div>'; return; }
+    const groups = groupStoreItems(res.items);
+
+    const titles = {
+      lootbox:'Lootbox', boosts:'Boosts', pets:'Pets', badges:'Badges', partner:'Đối tác'
+    };
+
+    Object.keys(groups).forEach(key=>{
+      if(groups[key].length===0) return;
+      const section = document.createElement('div');
+      section.innerHTML = `<div style='font-weight:800;margin:10px 0 6px;'>${titles[key]}</div>`;
+      el.appendChild(section);
+
+      groups[key].forEach(it=>{
+        const d=document.createElement('div');
+        d.className='badge';
+        d.style.minWidth='150px';
+        d.style.padding='12px';
+        d.style.borderRadius='14px';
+        d.style.background='rgba(255,255,255,0.05)';
+        let btnText = (it.id===10||it.id===11||it.id===12)? 'Mua & Mở' : 'Đổi';
+        d.innerHTML = `<div style='font-weight:700'>${escapeHtml(it.title)}</div><div style='opacity:.85'>${it.cost} FP</div><button class='btn ghost' data-id='${it.id}' data-cost='${it.cost}'>${btnText}</button>`;
+        section.appendChild(d);
+        d.querySelector('button').addEventListener('click',(ev)=>{
+          const cost = Number(ev.target.dataset.cost||0);
+          if((currentUser.fp||0) < cost){ showToast('Không đủ FP','warn'); return; }
+          const id = Number(ev.target.dataset.id);
+          FakeServer.api('/store/redeem','POST',{ id }, token).then(resp=>{
+            if(resp.error){ showToast(resp.error,'warn'); return; }
+            if(resp.loot){
+              currentUser = resp.user;
+              saveCurrentUser(); renderUser(); renderStore();
+              safeGet('lootResult').innerText = `${resp.loot.rarity} — ${resp.loot.reward.type}`;
+              safeGet('lootModal').style.display = 'flex';
+              playLootboxAnimation(resp.loot.rarity);
+              return;
+            }
+            if(resp.user){ currentUser = resp.user; saveCurrentUser(); renderUser(); renderStore(); showToast('Đổi thành công','success'); }
+          });
+        });
+      });
+    });
+  });
+}
+
+</script>
+<meta name="theme-color" content="#0ea5e9">
+
+<style>
+:root{
+  --accent:#5b8def;
+  --bg-1:linear-gradient(135deg,#b7d4ff,#5b8def);
+  --glass-bg: rgba(255,255,255,0.20);
+  --glass-border: rgba(255,255,255,0.35);
+}
+
+*{box-sizing:border-box;font-family:Inter,system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial}
+html,body{margin:0;height:100%;}
+body{background:var(--bg-1);color:#fff;min-height:100vh;display:flex;flex-direction:column}
+
+/* ================= AUTH MODAL (NEW DESIGN) ================= */
+
+#authModal{position:fixed; inset:0; background:rgba(0,0,0,0.78); backdrop-filter:blur(22px); display:flex; align-items:center; justify-content:center; z-index:99999; padding:20px}
+#authWrap{width:100%; max-width:920px; background:linear-gradient(180deg,rgba(255,255,255,0.12),rgba(255,255,255,0.06)); border-radius:28px; overflow:hidden; display:flex; box-shadow:0 30px 80px rgba(0,0,0,0.45); border:1px solid rgba(255,255,255,0.08)}
+.auth-visual{flex:1; padding:42px 36px; background:linear-gradient(135deg,#2b67e6,#6bc7ff); color:#fff; display:flex; flex-direction:column; justify-content:center}
+.auth-visual h1{font-size:40px;margin-bottom:6px}
+.auth-visual p{opacity:.95;margin-top:0;margin-bottom:16px}
+.auth-form{flex:1;padding:36px}
+.auth-card{background:rgba(255,255,255,0.05);padding:22px;border-radius:18px;border:1px solid rgba(255,255,255,0.08)}
+.auth-title{font-weight:800;font-size:22px;margin-bottom:10px}
+.input{width:100%;padding:10px;border:none;border-radius:10px;margin-top:6px}
+.btn{padding:12px 16px;border:none;border-radius:12px;font-weight:700;cursor:pointer;background:linear-gradient(135deg,#06b6d4,#0ea5e9);color:#fff}
+.btn.ghost{background:transparent;border:1px solid rgba(255,255,255,0.12)}
+.switch-link{color:#a8f0ff;cursor:pointer;font-weight:700}
+.small-muted{opacity:.85;font-size:13px}
+@media(max-width:900px){#authWrap{flex-direction:column}.auth-visual{min-height:160px;padding:26px}.auth-form{padding:20px}}
+
+/* ==================== STREAK FIRE ==================== */
+.flame {width:26px;height:26px;background: radial-gradient(circle at 50% 60%, #ffb300 0%, #ff6a00 45%, #ff3b00 80%);border-radius:50% 50% 35% 35%;animation: flamePulse 1.4s infinite ease-in-out;box-shadow:0 0 18px rgba(255,115,0,0.75)}
+@keyframes flamePulse {0%{transform:scale(1); box-shadow:0 0 14px rgba(255,115,0,.7);}50%{transform:scale(1.18); box-shadow:0 0 24px rgba(255,115,0,1);}100%{transform:scale(1); box-shadow:0 0 14px rgba(255,115,0,.7);}}
+
+/* ============== BASIC APP LAYOUT ============== */
+.header{padding:18px 26px;display:flex;justify-content:space-between;align-items:center}
+.logo{width:48px;height:48px;background:rgba(255,255,255,0.12);border-radius:14px;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:20px}
+.brand{display:flex;align-items:center;gap:12px}
+.title{display:block;font-weight:800;font-size:22px}
+.container{padding:20px}
+.grid{display:flex;gap:20px;flex-wrap:wrap}
+.left,.right{flex:1;min-width:280px}
+.card{background:rgba(255,255,255,0.06);padding:20px;border-radius:18px;margin-bottom:20px;border:1px solid rgba(255,255,255,0.08)}
+
+/* Simple lootbox modal */
+#lootModal{display:none;position:fixed;inset:0;background:rgba(0,0,0,0.7);z-index:130000;align-items:center;justify-content:center}
+#lootInner{background:linear-gradient(180deg,#fff,#f3f4f6);color:#000;border-radius:12px;padding:20px;width:340px;text-align:center}
+.loot-result{font-weight:800;font-size:20px;margin-top:12px}
+
+/* continue ... */
+</style>
+
+<!-- FOCUS ENHANCER STYLES -->
+<style>
+/* Minimal enhancements for readability and theme swatches */
+.enh-toolbar{display:flex;gap:8px;align-items:center}
+.enh-theme-swatch{width:28px;height:20px;border-radius:6px;cursor:pointer;border:1px solid rgba(255,255,255,0.12);box-shadow:0 4px 10px rgba(0,0,0,0.08)}
+.enh-add-subject{display:flex;gap:6px;margin-left:8px;align-items:center}
+.enh-sub-input{padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,0.08);background:transparent;color:inherit}
+.enh-toast{position:fixed;right:18px;bottom:18px;padding:10px 14px;border-radius:10px;background:rgba(0,0,0,0.7);color:#fff;z-index:150000;font-weight:700}
+/* reduce size of big timer on small screens */
+@media(max-width:720px){ .timer_big, #timeLabel { font-size:22px !important } }
+</style>
+
+</head>
+<body>
+<!-- Preserved original body content -->
+<!-- AUTH MODAL -->
+<div id="authModal">
+  <div id="authWrap">
+    <div class="auth-visual">
+      <h1>FocusED</h1>
+      <p>Tập trung • Tích điểm • Đổi thưởng</p>
+      <div style="display:flex;gap:12px;align-items:center;margin-top:18px;">
+        <div style="width:64px;height:64px;background:rgba(255,255,255,0.15);border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:800;">FE</div>
+        <div>
+          <div style="font-weight:700">Chưa có tài khoản?</div>
+          <div class="small-muted">Chỉ cần 10s để đăng ký!</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="auth-form">
+      <div class="auth-card">
+
+        <!-- LOGIN -->
+        <div id="authLoginForm">
+          <div class="auth-title">Đăng nhập</div>
+          <div class="small-muted">Email</div>
+          <input id="loginEmail" type="email" class="input">
+
+          <div class="small-muted" style="margin-top:8px;">Mật khẩu</div>
+          <input id="loginPass" type="password" class="input">
+
+          <div style="margin-top:14px;display:flex;gap:10px;">
+            <button id="loginBtn" class="btn">Đăng nhập</button>
+            <button id="demoBtn" class="btn ghost">Đăng ký</button>
+          </div>
+
+          <div class="small-muted" style="margin-top:12px;text-align:right;">Chưa có tài khoản? <span id="openRegisterInline" class="switch-link">Đăng ký</span></div>
+        </div>
+
+        <!-- REGISTER -->
+        <div id="authRegisterForm" style="display:none;">
+          <div class="auth-title">Đăng ký</div>
+          <div class="small-muted">Email</div>
+          <input id="regEmail" type="email" class="input">
+          <div class="small-muted" style="margin-top:8px;">Mật khẩu</div>
+          <input id="regPass1" type="password" class="input">
+          <div class="small-muted" style="margin-top:8px;">Nhập lại mật khẩu</div>
+          <input id="regPass2" type="password" class="input">
+          <div class="small-muted" style="margin-top:8px;">Tên hiển thị</div>
+          <input id="regName" type="text" class="input">
+
+          <div style="margin-top:14px;display:flex;gap:10px;">
+            <button id="registerBtn" class="btn">Tạo tài khoản</button>
+            <button id="backToLogin" class="btn ghost">Quay lại</button>
+          </div>
+
+          <div class="small-muted" style="margin-top:12px;text-align:right;">Đã có tài khoản? <span id="openLoginInline" class="switch-link">Đăng nhập</span></div>
+        </div>
+
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- MAIN APP -->
+<div id="mainContent" style="display:none;">
+  <div class="header">
+    <div class="brand">
+      <div class="logo">FE</div>
+      <div>
+        <div class="title">FocusED</div>
+        <div style="opacity:.85;font-size:13px;">Tập trung • Tích điểm • Đổi thưởng</div>
+      </div>
+    </div>
+
+    <div style="display:flex;align-items:center;gap:14px;">
+      <select id="theme" class="input" style="width:auto;padding:8px 12px;">
+        <option value="ocean">Ocean</option>
+        <option value="sunset">Sunset</option>
+        <option value="cyberpunk">Cyberpunk</option>
+        <option value="forest">Forest</option>
+        <option value="sakura">Sakura</option>
+      </select>
+
+      <button id="toggle-theme" class="btn ghost" style="padding:8px 12px;">Auto</button>
+
+      <div style="display:flex;align-items:center;gap:12px;">
+        <div id="avatarBtn" style="width:48px;height:48px;border-radius:14px;overflow:hidden;background:rgba(255,255,255,0.1);cursor:pointer;">
+          <img id="avatarImg" src="data:image/svg+xml;utf8, <svg xmlns='http://www.w3.org/2000/svg' width='200' height='200'> <rect width='100%' height='100%' fill='%233b82f6'/> <text x='50%' y='50%' fill='white' font-size='80' font-family='Inter' text-anchor='middle' dominant-baseline='middle'>U</text> </svg>" style="width:100%;height:100%;object-fit:cover;">
+        </div>
+
+        <div id="streakBox" style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+          <div id="streakFlame" class="flame"></div>
+          <div id="streakCount" style="font-size:17px;font-weight:700;">0</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="container">
+    <div class="grid">
+      <div class="left">
+        <div class="card">
+          <div style="display:flex;align-items:center;gap:12px;">
+            <div style="width:64px;height:64px;border-radius:14px;overflow:hidden;">
+              <img id="profilePic" src="" style="width:100%;height:100%;object-fit:cover;">
+            </div>
+
+            <div>
+              <div id="displayName" style="font-weight:800;font-size:18px;">User</div>
+              <div style="opacity:.8;">Level <span id="levelBadge">1</span> • <span id="fpCount">0</span> FP</div>
+              <div id="badgesRow" style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap;"></div>
+            </div>
+          </div>
+
+          <div style="margin-top:12px;">
+            <div style="opacity:.85;font-size:13px;">Tiến trình chuỗi tập trung</div>
+            <div style="height:10px;background:rgba(255,255,255,0.1);margin-top:6px;border-radius:10px;overflow:hidden;">
+              <div id="miniProgress" style="height:100%;width:0%;background:linear-gradient(90deg,#0ea5e9,#06b6d4);"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <div style="font-weight:800;">Quest hôm nay</div>
+            <div style="opacity:.8;font-size:13px;">Hoàn thành để nhận FP</div>
+          </div>
+
+          <div id="questsList" style="margin-top:10px;"></div>
+
+          <div style="display:flex;gap:8px;margin-top:12px;">
+            <input id="newQuestText" class="input" placeholder="Thêm quest mới">
+            <button id="addQuest" class="btn ghost">Thêm</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div style="font-weight:800;margin-bottom:8px;">Thành tựu</div>
+          <div id="achievementsRow" style="display:flex;gap:8px;flex-wrap:wrap;"></div>
+        </div>
+      </div>
+
+      <div class="right">
+        <div class="card" style="display:flex;gap:16px;align-items:center;">
+          <div style="position:relative;width:150px;height:150px;">
+            <svg viewBox="0 0 100 100" style="width:100%;height:100%;">
+              <circle cx="50" cy="50" r="45" stroke="rgba(255,255,255,0.1)" stroke-width="8" fill="none"></circle>
+              <circle id="progressCircle" cx="50" cy="50" r="45" stroke="#0ea5e9" stroke-width="8" fill="none" stroke-dasharray="282.6" stroke-dashoffset="282.6" stroke-linecap="round" transform="rotate(-90 50 50)"></circle>
+            </svg>
+
+            <div style="position:absolute;top:0;left:0;width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;">
+              <div id="timeLabel" style="font-size:26px;font-weight:700;">25:00</div>
+              <div id="progressSub" style="opacity:.85;margin-top:4px;font-size:13px;">Ready</div>
+            </div>
+          </div>
+
+          <div style="flex:1;">
+            <div class="small-muted">Môn học</div>
+            <select id="subjectSel" class="input">
+              <option>Toán Cao Cấp</option>
+              <option>Tiếng Anh</option>
+              <option>Luật Kinh Doanh</option>
+            </select>
+
+            <div class="small-muted" style="margin-top:10px;">Thời lượng</div>
+            <select id="durationSel" class="input">
+              <option value="25">25 phút</option>
+              <option value="50">50 phút</option>
+              <option value="15">15 phút</option>
+            </select>
+
+            <div style="display:flex;gap:12px;margin-top:12px;">
+              <button id="startBtn" class="btn">Bắt đầu</button>
+              <button id="stopBtn" class="btn ghost">Dừng</button>
+              <button id="skipBtn" class="btn ghost">Bỏ qua</button>
+            </div>
+
+            <div style="opacity:.85;font-size:13px;margin-top:8px;">Chu kỳ Pomodoro: <span id="cycleInfo">0/4</span></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+            <div style="font-weight:800;">Cửa hàng</div>
+            <div style="opacity:.85;font-size:13px;">Đổi FP lấy vật phẩm</div>
+          </div>
+
+          <div id="storeItems" style="display:flex;gap:10px;flex-wrap:wrap;"></div>
+        </div>
+
+        <div class="card">
+          <div style="font-weight:800;margin-bottom:8px;">Bảng xếp hạng</div>
+          <ul id="leaderboardList" style="list-style:none;padding:0;margin:0;"></ul>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- LEVEL POPUP -->
+<div id="big-popup" style="display:none;position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,0.65);backdrop-filter:blur(8px);display:flex;align-items:center;justify-content:center;">
+  <div style="background:#fff;color:#000;padding:26px;border-radius:18px;width:320px;text-align:center;">
+    <h2 id="bigTitle">Level Up!</h2>
+    <p id="bigDesc">Bạn vừa lên level mới</p>
+    <button id="bigClose" style="margin-top:12px;padding:10px 16px;border:none;border-radius:10px;font-weight:700;cursor:pointer;background:#0ea5e9;color:#fff;">Tuyệt vời!</button>
+  </div>
+</div>
+
+<!-- LOCK MODE OVERLAY -->
+<div id="lockOverlay" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.85);z-index:99999;backdrop-filter:blur(10px);align-items:center;justify-content:center;">
+  <div style="background:#fff;color:#000;border-radius:14px;padding:26px;width:300px;text-align:center;">
+    <h3>Đang tập trung</h3>
+    <p>Không thể sử dụng ứng dụng cho đến khi phiên kết thúc.</p>
+    <button id="unlockBtn" style="margin-top:12px;border:none;padding:10px 16px;border-radius:10px;background:#0ea5e9;color:#fff;font-weight:700;cursor:pointer;">Thoát</button>
+  </div>
+</div>
+
+<!-- LOOTBOX MODAL -->
+<div id="lootModal">
+  <div id="lootInner">
+    <div style="font-weight:800;font-size:18px;">Lootbox</div>
+    <div style="margin-top:10px;">Bạn đã mở 1 Lootbox!</div>
+    <div class="loot-result" id="lootResult">...</div>
+    <button id="lootClose" style="margin-top:12px;padding:8px 12px;border-radius:8px;border:none;cursor:pointer;background:#0ea5e9;color:#fff;font-weight:700;">Đóng</button>
+  </div>
+</div>
+
+<!-- AUDIO -->
+<audio id="audio-level" src="https://actions.google.com/sounds/v1/cartoon/clang_and_wobble.ogg"></audio>
+<audio id="audio-fail" src="https://actions.google.com/sounds/v1/alarms/beep_short.ogg"></audio>
+<audio id="audio-complete" src="https://actions.google.com/sounds/v1/cartoon/pop.ogg"></audio>
+<audio id="audio-lofi" src=""></audio>
+
+<!-- ========== JS ========== -->
+<script>
+/* ==== FakeServer with extended store (updated items & lootbox) ==== */
+const FakeServer = {
+    load() {
+        const db = localStorage.getItem("FAKE_DB");
+        if (db) return JSON.parse(db);
+        const init = {
+            users: [],
+            quests: {},
+            store: [
+                {id:1,title:"Avatar Frame — Golden Scholar",cost:80},
+                {id:2,title:"Premium Theme Pack (Neon, Sakura, Forest)",cost:140},
+                {id:3,title:"Lo-fi Playlist Pro",cost:40},
+                {id:4,title:"Donation Pack (Support Dev)",cost:20},
+
+                {id:10,title:"Lootbox — Basic",cost:40},
+                {id:11,title:"Lootbox — Advanced",cost:80},
+                {id:12,title:"Lootbox — Mythic",cost:150},
+
+                {id:20,title:"Boost x2 FP (30 phút)",cost:60},
+                {id:21,title:"Boost x3 FP (15 phút)",cost:90},
+                {id:22,title:"Focus Shield (1 lần chống mất phiên)",cost:120},
+                {id:23,title:"Auto-Revive (Tránh mất FP)",cost:150},
+
+                {id:30,title:"Pet — Mochi Cat",cost:160},
+                {id:31,title:"Pet — Pixel Dragon",cost:200},
+                {id:32,title:"Pet — Robo Fox",cost:240},
+
+                {id:40,title:"Badge — Elite Focuser",cost:70},
+                {id:41,title:"Badge — 7-Day Master",cost:90},
+                {id:42,title:"Badge — Study Warrior",cost:110},
+
+                {id:50,title:"Partner Spin — Shopee Voucher",cost:100},
+                {id:51,title:"Partner Spin — CGV Movie Ticket",cost:140},
+                {id:52,title:"Partner Spin — Highlands Coffee",cost:120}
+            ]
+        };
+        localStorage.setItem("FAKE_DB", JSON.stringify(init));
+        return init;
+    },
+    save(db){ localStorage.setItem("FAKE_DB", JSON.stringify(db)); },
+    makeToken(id){ return "token_"+id+"_"+Date.now(); },
+    api(ep,method="GET",body=null,token=null){ return new Promise(r=>setTimeout(()=>r(FakeServer.route(ep,method,body,token)),120)); },
+    route(ep,method,body,token){
+        const db = FakeServer.load();
+        if(ep==="/auth/register"&&method==="POST"){
+            if(db.users.some(u=>u.email===body.email)) return {error:"Email đã tồn tại"};
+            const u={id:Date.now(),email:body.email,name:body.name,password:body.password,fp:0,chain:0,avatar:"",subjectSeconds:{},unlockedThemes:[]};
+            db.users.push(u); FakeServer.save(db); return {user:u,token:FakeServer.makeToken(u.id)};
+        }
+        if(ep==="/auth/login"&&method==="POST"){ const u=db.users.find(x=>x.email===body.email&&x.password===body.password); if(!u) return {error:"Sai email hoặc mật khẩu"}; return {user:u,token:FakeServer.makeToken(u.id)}; }
+        if(!token) return {error:"Thiếu token"};
+        const uid=parseInt(token.split("_")[1]);
+        const user=db.users.find(u=>u.id===uid);
+        if(!user) return {error:"Token không hợp lệ"};
+        if(ep==="/user/me") return {user};
+        if(ep==="/quests"&&method==="GET") return {quests:db.quests[uid]||[]};
+        if(ep==="/quests"&&method==="POST"){ if(!db.quests[uid]) db.quests[uid]=[]; const q={id:Date.now(),text:body.text,done:false}; db.quests[uid].push(q); FakeServer.save(db); return {quest:q}; }
+        if(ep.startsWith("/quests/")&&method==="PATCH"){ const id=parseInt(ep.split("/")[2]); const qs=db.quests[uid]||[]; const q=qs.find(x=>x.id===id); if(!q) return {error:"Không tìm thấy nhiệm vụ"}; q.done=!q.done; FakeServer.save(db); return {quest:q}; }
+        if(ep==="/store"&&method==="GET") return {items:db.store};
+        if(ep==="/store/redeem"&&method==="POST"){
+            const it=db.store.find(i=>i.id==body.id);
+            if(!it) return {error:"Không tìm thấy vật phẩm"};
+            if(user.fp<it.cost) return {error:"Không đủ FP"};
+            // handled by extended route below when token present
+        }
+        return {error:"Endpoint không tồn tại"};
+    }
+};
+
+// Extended routing logic for richer items (kept separate to be readable)
+(function(){
+    const orig = FakeServer.route;
+    FakeServer.route = function(ep, method, body, token){
+        const db = FakeServer.load();
+        if(ep === "/user/update" && method === "POST"){
+            if(!token) return { error: "Thiếu token" };
+            const uid = parseInt(token.split("_")[1]);
+            const user = db.users.find(u=>u.id===uid);
+            if(!user) return { error: "Token không hợp lệ" };
+            const allowed = ['name','avatar','subjectSeconds','fp','chain','unlockedThemes','theme','inventory'];
+            allowed.forEach(k=>{ if(typeof body[k] !== 'undefined') user[k] = body[k]; });
+            FakeServer.save(db);
+            return { user };
+        }
+        if(ep === "/user/set-theme" && method === "POST"){
+            if(!token) return { error: "Thiếu token" };
+            const uid = parseInt(token.split("_")[1]);
+            const user = db.users.find(u=>u.id===uid);
+            if(!user) return { error: "Token không hợp lệ" };
+            user.theme = body.theme;
+            user.unlockedThemes = user.unlockedThemes || [];
+            if(!user.unlockedThemes.includes(body.theme)) user.unlockedThemes.push(body.theme);
+            FakeServer.save(db);
+            return { user };
+        }
+        if(ep.startsWith("/quests/") && method === "PATCH"){
+            if(!token) return { error: "Thiếu token" };
+            const uid = parseInt(token.split("_")[1]);
+            const user = db.users.find(u=>u.id===uid);
+            if(!user) return { error: "Token không hợp lệ" };
+            const id = parseInt(ep.split("/")[2]);
+            const qs = db.quests[uid] || [];
+            const q = qs.find(x=>x.id===id);
+            if(!q) return { error: "Không tìm thấy nhiệm vụ" };
+            q.done = !q.done;
+            q.rewarded = q.rewarded || false;
+            if(q.done && !q.rewarded){ user.fp = (user.fp || 0) + 5; q.rewarded = true; }
+            FakeServer.save(db);
+            return { quest:q, user:{ fp: user.fp }};
+        }
+        if(ep === "/store/redeem" && method === "POST"){
+            if(!token) return { error: "Thiếu token" };
+            const uid = parseInt(token.split("_")[1]);
+            const user = db.users.find(u=>u.id===uid);
+            if(!user) return { error: "Token không hợp lệ" };
+            const it = db.store.find(i=>i.id==body.id);
+            if(!it) return { error: "Không tìm thấy vật phẩm" };
+            if(user.fp < it.cost) return { error: "Không đủ FP" };
+
+            // Consume cost
+            user.fp -= it.cost;
+            user.inventory = user.inventory || [];
+
+            if(it.id === 1){
+                user.inventory.push({ type:'voucher', value: 'VOUCHER-'+Date.now() });
+            } else if(it.id === 2){
+                const allThemes = ['ocean','sunset','forest','cyberpunk','sakura'];
+                user.unlockedThemes = user.unlockedThemes || [];
+                const locked = allThemes.filter(t=>!user.unlockedThemes.includes(t));
+                const pick = locked.length ? locked[0] : 'ocean';
+                user.unlockedThemes.push(pick);
+                user.theme = pick;
+            } else if(it.id === 3){
+                user.inventory.push({ type:'playlist', value: 'Lo-fi Mix ' + new Date().toLocaleDateString() });
+            } else if(it.id === 4){
+                user.inventory.push({ type:'donation', value: 10 });
+            } else if(it.id === 10){
+                // Lootbox: random outcome
+                const roll = Math.random();
+                // weights: UR 1%, SSR 4%, SR 15%, R 30%, N 50%
+                let rarity='N', reward=null;
+                if(roll < 0.01){ rarity='UR'; reward={type:'fp', value:500}; }
+                else if(roll < 0.05){ rarity='SSR'; reward={type:'theme', value:'cyberpunk'}; }
+                else if(roll < 0.20){ rarity='SR'; reward={type:'boost', value:30}; }
+                else if(roll < 0.50){ rarity='R'; reward={type:'fp', value:50}; }
+                else { rarity='N'; reward={type:'fp', value:10}; }
+                // apply reward
+                if(reward.type === 'fp') user.fp = (user.fp||0) + reward.value;
+                if(reward.type === 'theme'){ user.unlockedThemes = user.unlockedThemes||[]; if(!user.unlockedThemes.includes(reward.value)) user.unlockedThemes.push(reward.value); user.theme = reward.value; }
+                if(reward.type === 'boost') user.inventory.push({type:'boost', value:reward.value});
+                FakeServer.save(db);
+                return { ok:true, item: it, user, loot: { rarity, reward } };
+            } else if(it.id === 11){ user.inventory.push({ type:'boost', value:15 }); }
+            else if(it.id === 12){ user.inventory.push({ type:'revive', value:1 }); }
+            else if(it.id === 20){
+                // Sponsored spin: simulate voucher from partner
+                const voucher = { type:'sponsored_voucher', partner:'PartnerX', value: Math.random() > 0.6 ? '50% OFF' : '10k VND' };
+                user.inventory.push(voucher);
+            }
+            FakeServer.save(db);
+            return { ok:true, item: it, user };
+        }
+        return orig.call(FakeServer, ep, method, body, token);
+    };
+})();
+/* ==== End FakeServer ==== */
+
+/* ========== App State & Constants ========== */
+const storageKey = 'fe_users_v2';
+const stateKey = 'fe_state';
+const streakKey = 'fe_streak';
+let users = JSON.parse(localStorage.getItem(storageKey) || '{}');
+let currentUser = null; let isAuthenticated = false;
+let quests = JSON.parse(localStorage.getItem('fe_quests') || '[]');
+let achievements = JSON.parse(localStorage.getItem('fe_achievements') || '[]');
+let subjectSeconds = {}; let subject = '';
+let isFocusing = false; let focusTimer = null; let totalSec = 0; let targetSec = 25 * 60;
+let cycleCount = 0; let cyclesGoal = 4; let lastLevel = 0;
+let streak = 0; let lastActiveDay = null;
+// heartbeat / anti-cheat helpers
+let lastHeartbeat = Date.now(); // used to detect sleep
+let blurTimeout = null; // timeout when blur occurs
+
+/* ========== Utility Helpers ========== */
+function safeGet(id){ return document.getElementById(id); }
+function showToast(msg, type='info'){
+  try{ const t = document.createElement('div'); t.innerText = msg; t.style.position='fixed'; t.style.right='18px'; t.style.bottom=(20+Math.random()*60)+'px'; t.style.background=(type==='warn'? 'rgba(239,68,68,0.95)' : type==='success'? 'rgba(34,197,94,0.95)' : 'rgba(59,130,246,0.95)'); t.style.color='#fff'; t.style.padding='10px 14px'; t.style.borderRadius='10px'; t.style.zIndex=120000; document.body.appendChild(t); if(window.gsap) gsap.from(t,{y:20,opacity:0,duration:.35}); setTimeout(()=>{ if(window.gsap) gsap.to(t,{opacity:0,y:-10,duration:.35, onComplete:()=> t.remove()}); else t.remove(); },2300);}catch(e){console.warn('toast failed',e);} }
+function showBigPopup(title, desc){ const popup = safeGet('big-popup'); if(!popup) return; safeGet('bigTitle')&&(safeGet('bigTitle').innerText=title); safeGet('bigDesc')&&(safeGet('bigDesc').innerText=desc); popup.style.display='flex'; try{ gsap.fromTo(popup,{opacity:0},{opacity:1,duration:.3}); }catch(e){} }
+function closeBigPopup(){ const popup=safeGet('big-popup'); if(!popup) return; try{ gsap.to(popup,{opacity:0,duration:.25, onComplete:()=> popup.style.display='none'});}catch(e){ popup.style.display='none'; } }
+
+/* ========== Persistence ========== */
+function saveUsersToStorage(){ localStorage.setItem(storageKey, JSON.stringify(users)); }
+function saveAppState(){ localStorage.setItem(stateKey, JSON.stringify({ subjectSeconds, quests, achievements })); }
+function loadAppState(){ const st = JSON.parse(localStorage.getItem(stateKey) || '{}'); subjectSeconds = st.subjectSeconds || {}; try{ quests = JSON.parse(localStorage.getItem('fe_quests') || JSON.stringify(quests)); }catch(e){ quests = quests || []; } try{ achievements = JSON.parse(localStorage.getItem('fe_achievements') || JSON.stringify(achievements)); }catch(e){ achievements = achievements || []; } }
+function saveStreak(){ localStorage.setItem(streakKey, JSON.stringify({streak, lastActiveDay})); }
+function loadStreak(){ const s = JSON.parse(localStorage.getItem(streakKey) || '{}'); streak = s.streak || 0; lastActiveDay = s.lastActiveDay || null; updateStreakUI(); try{ if(window.refreshThemeOptions) refreshThemeOptions(); }catch(e){} }
+
+/* ========== Render Functions ========== */
+function renderUser(){ try{ if(currentUser && currentUser.theme) applyTheme(currentUser.theme); else applyTheme('ocean'); }catch(e){}
+  const nameEl = safeGet('displayName'); const fpEl = safeGet('fpCount'); const pic = safeGet('profilePic');
+  if(!isAuthenticated || !currentUser){ if(nameEl) nameEl.innerText='Vui lòng đăng nhập'; if(fpEl) fpEl.innerText='0'; return; }
+  if(nameEl) nameEl.innerText = currentUser.name || currentUser.email; if(fpEl) fpEl.innerText = String(currentUser.fp || 0);
+  if(pic){ if(currentUser.avatar) pic.src = currentUser.avatar; else if(!pic.src || pic.src.length===0) pic.src = safeGet('avatarImg')?.src || pic.src; }
+  subjectSeconds = currentUser.subjectSeconds || {};
+  updateMiniProgress(); updateLevelUI(); updateStreakUI();
+}
+
+function updateMiniProgress(){ const el = safeGet('miniProgress'); if(!el) return; const progress = Math.min(100, ((currentUser && currentUser.chain) ? (currentUser.chain % 100) : 0)); el.style.width = progress + '%'; }
+
+function renderQuests(){ const el = safeGet('questsList'); if(!el) return; el.innerHTML=''; const token = localStorage.getItem('TOKEN'); FakeServer.api('/quests','GET',null,token).then(res=>{ if(res.error){ if(!quests || quests.length===0){ el.innerHTML='<div style="opacity:.8">Chưa có quest</div>'; return; } res={quests}; }
+  const list = res.quests || [];
+  if(list.length===0){ el.innerHTML='<div style="opacity:.8">Chưa có quest</div>'; return; }
+  list.forEach(q=>{ const div=document.createElement('div'); div.className='quest'+(q.done?' done':''); div.style.display='flex'; div.style.justifyContent='space-between'; div.style.alignItems='center'; div.style.padding='8px 0'; div.innerHTML = `<div>${escapeHtml(q.text)}</div><div><button class="btn ghost small" data-id="${q.id}">${q.done? '⟲' : '✓'}</button></div>`; el.appendChild(div);
+    const btn = div.querySelector('button'); btn.addEventListener('click', ()=>{ FakeServer.api('/quests/'+q.id,'PATCH',{}, localStorage.getItem('TOKEN')).then(resp=>{ if(resp.error){ showToast(resp.error,'warn'); return; } if(resp.quest && resp.quest.done && !q.rewarded){ showToast('Hoàn thành quest +5 FP','success'); } renderQuests(); FakeServer.api('/user/me','GET',null, localStorage.getItem('TOKEN')).then(uRes=>{ if(!uRes.error){ currentUser=uRes.user; saveCurrentUser(); renderUser(); renderLeaderboard(); } }); }); }); }); }); }
+
+function renderAchievements(){ const el = safeGet('achievementsRow'); if(!el) return; el.innerHTML=''; achievements.forEach(a=>{ const d=document.createElement('div'); d.className='badge legend'; d.style.padding='8px 10px'; d.style.borderRadius='10px'; d.style.background='rgba(255,255,255,0.04)'; d.innerText=a.name; el.appendChild(d); }); }
+
+function renderStore(){ const el = safeGet('storeItems'); if(!el) return; el.innerHTML=''; const token = localStorage.getItem('TOKEN'); FakeServer.api('/store','GET',null,token).then(res=>{ if(res.error){ el.innerHTML='<div style="opacity:.8">Cần đăng nhập để sử dụng cửa hàng</div>'; return; } const storeItems = res.items || []; storeItems.forEach(it=>{ const d=document.createElement('div'); d.className='badge'; d.style.minWidth='140px'; d.style.display='flex'; d.style.flexDirection='column'; d.style.gap='6px'; d.style.padding='10px'; d.style.borderRadius='10px'; d.style.background='rgba(255,255,255,0.03)'; let isUnlocked=false; if(currentUser && currentUser.unlockedThemes && it.id===2){ isUnlocked = currentUser.unlockedThemes.length>0; }
+    let btnText = isUnlocked? 'Mở' : 'Đổi'; if(it.id===10) btnText = 'Mua & Mở';
+    d.innerHTML = `<div style="font-weight:700">${escapeHtml(it.title)}</div><div style="opacity:.85">${it.cost} FP</div><div><button class="btn ghost" data-id="${it.id}" data-cost="${it.cost}">${btnText}</button></div>`;
+    el.appendChild(d);
+    d.querySelector('button').addEventListener('click',(ev)=>{
+      if(!isAuthenticated){ showToast('Hãy đăng nhập trước','warn'); return; }
+      const cost = Number(ev.target.dataset.cost||0);
+      if((currentUser.fp||0) < cost){ showToast('Không đủ FP','warn'); return; }
+      const id = Number(ev.target.dataset.id);
+      FakeServer.api('/store/redeem','POST',{ id }, localStorage.getItem('TOKEN')).then(resp=>{
+        if(resp.error){ showToast(resp.error,'warn'); return; }
+        // if lootbox returned loot show special modal
+        if(resp.loot){ // show loot result
+          currentUser = resp.user;
+          saveCurrentUser(); renderUser(); renderStore(); renderLeaderboard();
+          safeGet('lootResult').innerText = `${resp.loot.rarity} — ${JSON.stringify(resp.loot.reward)}`;
+          safeGet('lootModal').style.display = 'flex';
+          try{ gsap.fromTo('#lootInner',{scale:0.7,opacity:0},{scale:1,opacity:1,duration:.35}); }catch(e){}
+          return; }
+        if(resp.user){ currentUser = resp.user; saveCurrentUser(); renderUser(); renderStore(); renderLeaderboard(); showToast('Đổi thành công','success'); if(currentUser.theme) applyTheme(currentUser.theme); }
+      });
+    });
+  }); }); }
+
+function renderLeaderboard(){ const el = safeGet('leaderboardList'); if(!el) return; el.innerHTML=''; users = JSON.parse(localStorage.getItem(storageKey) || '{}'); const arr = Object.values(users).sort((a,b)=>(b.fp||0)-(a.fp||0)).slice(0,10); if(arr.length===0){ el.innerHTML='<li style="opacity:.8">Chưa có dữ liệu</li>'; return; } arr.forEach(u=>{ const li=document.createElement('li'); li.style.padding='8px 6px'; li.style.borderBottom='1px dashed rgba(255,255,255,0.03)'; li.innerHTML = `<span>${escapeHtml(u.name||u.email)}</span><strong style="float:right">${u.fp||0} FP</strong>`; el.appendChild(li); }); }
+
+/* ========== Auth ========== */
+function switchToRegister(){ const r=safeGet('authRegisterForm'); const l=safeGet('authLoginForm'); if(r&&l){ r.style.display='block'; l.style.display='none'; } }
+function switchToLogin(){ const r=safeGet('authRegisterForm'); const l=safeGet('authLoginForm'); if(r&&l){ r.style.display='none'; l.style.display='block'; } }
+function registerUser(){ const email=(safeGet('regEmail')?.value||'').trim().toLowerCase(); const p1=safeGet('regPass1')?.value||''; const p2=safeGet('regPass2')?.value||''; const name=(safeGet('regName')?.value||'').trim(); if(!email||!p1||!p2||!name){ showToast('Hãy điền đầy đủ thông tin','warn'); return; } if(p1!==p2){ showToast('Mật khẩu nhập lại không khớp','warn'); return; } FakeServer.api('/auth/register','POST',{ email, name, password: p1 }).then(res=>{ if(res.error){ showToast(res.error,'warn'); return; } localStorage.setItem('TOKEN', res.token); currentUser=res.user; isAuthenticated=true; users=JSON.parse(localStorage.getItem(storageKey)||'{}'); users[currentUser.email]=currentUser; saveUsersToStorage(); saveCurrentUser(); loadAppState(); loadStreak(); renderUser(); renderQuests(); renderStore(); renderLeaderboard(); renderAchievements(); safeGet('authModal').style.display='none'; safeGet('mainContent').style.display='block'; showToast('Đăng ký thành công!','success'); }); }
+function loginUser(){ const email=(safeGet('loginEmail')?.value||'').trim().toLowerCase(); const pass=safeGet('loginPass')?.value||''; if(!email||!pass){ showToast('Hãy nhập đầy đủ thông tin','warn'); return; } FakeServer.api('/auth/login','POST',{ email, password: pass }).then(res=>{ if(res.error){ showToast(res.error,'warn'); return; } localStorage.setItem('TOKEN', res.token); currentUser=res.user; isAuthenticated=true; users=JSON.parse(localStorage.getItem(storageKey)||'{}'); users[currentUser.email]=currentUser; saveUsersToStorage(); subjectSeconds = currentUser.subjectSeconds || {}; safeGet('authModal').style.display='none'; safeGet('mainContent').style.display='block'; loadAppState(); loadStreak(); renderUser(); renderQuests(); renderStore(); renderLeaderboard(); renderAchievements(); lastLevel = getLevel(); showToast('Đăng nhập thành công','success'); }); }
+function logoutUser(){ isAuthenticated=false; currentUser=null; safeGet('authModal').style.display='flex'; safeGet('mainContent').style.display='none'; switchToLogin(); showToast('Đã đăng xuất','info'); }
+
+function saveCurrentUser(){ if(!currentUser||!currentUser.email) return; currentUser.subjectSeconds = subjectSeconds || {}; users = JSON.parse(localStorage.getItem(storageKey) || '{}'); users[currentUser.email] = currentUser; localStorage.setItem(storageKey, JSON.stringify(users)); saveAppState(); try{ const token = localStorage.getItem('TOKEN'); if(token){ FakeServer.api('/user/update','POST', currentUser, token ).then(res=>{ if(!res.error && res.user) currentUser=res.user; }); } }catch(e){ console.warn('save to server failed', e); } }
+
+/* ========== Achievements & FP ========== */
+function grantAchievement(key, name, desc){ if(achievements.find(a=>a.key===key)) return; achievements.push({key,name,desc,date:Date.now()}); localStorage.setItem('fe_achievements', JSON.stringify(achievements)); renderAchievements(); showBigPopup(name, desc); try{ safeGet('audio-level')?.play()?.catch(()=>{});}catch(e){} }
+function grantFP(n){ if(!isAuthenticated||!currentUser) return; currentUser.fp=(currentUser.fp||0)+n; saveCurrentUser(); renderUser(); renderLeaderboard(); }
+
+/* ========== Focus / Timer (Improved anti-cheat + fullscreen) ========== */
+function startFocus(){ if(!isAuthenticated){ showToast('Vui lòng đăng nhập để bắt đầu','warn'); return; } if(isFocusing){ showToast('Phiên đang chạy'); return; }
+  const mins = Number(safeGet('durationSel')?.value || 25); targetSec = mins * 60; totalSec = 0; isFocusing = true; subject = safeGet('subjectSel')?.value || 'Chung';
+  // request fullscreen for immersive focus
+  try{ if(document.fullscreenEnabled) document.documentElement.requestFullscreen().catch(()=>{}); }catch(e){}
+  // show lock overlay
+  safeGet('lockOverlay').style.display='flex'; updateProgressUI(); try{ safeGet('audio-lofi')?.play()?.catch(()=>{});}catch(e){}
+
+  // heartbeat to detect sleep vs switch
+  lastHeartbeat = Date.now();
+  focusTimer = setInterval(()=>{
+    const now = Date.now();
+    // detect if the system was suspended (sleep) by big gap
+    const gap = now - lastHeartbeat;
+    lastHeartbeat = now;
+    // if gap > 15s it likely indicates sleep or tab throttling; we won't auto-cancel in that case (grace)
+    totalSec += 1;
+    subjectSeconds[subject] = (subjectSeconds[subject] || 0) + 1;
+    updateProgressUI();
+    if(totalSec % 60 === 0 && navigator.vibrate) navigator.vibrate(40);
+    if(totalSec >= targetSec) endSession(true);
+  }, 1000);
+}
+
+// Visibility & focus handlers: cancel if user left intentionally, but try to ignore machine sleep
+let leftDetectedAt = null;
+function evaluatePotentialExit(reason){
+  // Called when visibilitychange/blur/fullscreenchange happens - decide whether to cancel session
+  if(!isFocusing) return;
+  // start a short timer to allow transient events (like OS screen off)
+  if(blurTimeout) clearTimeout(blurTimeout);
+  leftDetectedAt = Date.now();
+  blurTimeout = setTimeout(()=>{
+    const now = Date.now();
+    const since = now - (leftDetectedAt || now);
+    // measure heartbeat gap — if lastHeartbeat is far in the past, likely machine sleep/hibernate
+    const heartbeatGap = now - lastHeartbeat;
+    // if heartbeat gap > 12s assume sleep/throttle and DO NOT cancel
+    if(heartbeatGap > 12000){
+      // consider this a system sleep/lock -> do not cancel, resume silently
+      showToast('Hệ thống đã tạm dừng (sleep) — phiên tiếp tục', 'info');
+      return;
+    }
+    // If document is not visible OR not in fullscreen OR window is blurred -> treat as user leaving and cancel
+    if(document.hidden || !document.fullscreenElement || document.visibilityState !== 'visible' || document.hasFocus && !document.hasFocus()){
+      endSession(false);
+    }
+  }, 3500); // 2.5s grace window for quick switches and screen-off events
+}
+
+// visibilitychange -> possible tab change
+document.addEventListener('visibilitychange', ()=>{ if(document.hidden) evaluatePotentialExit('visibilitychange'); });
+// window blur (app switch/minimize)
+window.addEventListener('blur', ()=>{ evaluatePotentialExit('blur'); });
+// fullscreen exit by user
+document.addEventListener('fullscreenchange', ()=>{ if(!document.fullscreenElement){ evaluatePotentialExit('fullscreenchange'); } });
+// pagehide/unload
+window.addEventListener('pagehide', ()=>{ evaluatePotentialExit('pagehide'); });
+
+function updateProgressUI(){ const rem = Math.max(0, targetSec - totalSec); const mm = String(Math.floor(rem/60)).padStart(2,'0'); const ss = String(rem%60).padStart(2,'0'); safeGet('timeLabel') && (safeGet('timeLabel').innerText = mm + ':' + ss); const pct = Math.min(1, totalSec/targetSec); const circ = safeGet('progressCircle'); if(circ){ const dash = 2 * Math.PI * 45; circ.style.strokeDashoffset = String(dash * (1 - pct)); } safeGet('progressSub') && (safeGet('progressSub').innerText = Math.floor(pct*100) + '%'); }
+
+function endSession(success){ if(!isFocusing) return; clearInterval(focusTimer); focusTimer = null; isFocusing = false; safeGet('lockOverlay').style.display='none'; // exit fullscreen if we're in it
+  try{ if(document.fullscreenElement) document.exitFullscreen().catch(()=>{}); }catch(e){}
+  if(success){ const gained = Math.floor(targetSec/60); if(isAuthenticated && currentUser){ currentUser.fp = (currentUser.fp||0) + gained; currentUser.chain = (currentUser.chain||0) + gained; cycleCount++; const today = new Date().toDateString(); if(lastActiveDay !== today){ if(lastActiveDay){ const diffDays = Math.round((new Date(today) - new Date(lastActiveDay))/86400000); if(diffDays === 1) streak = (streak||0) + 1; else streak = 1; } else streak = 1; lastActiveDay = today; saveStreak(); updateStreakUI(); if(streak === 7){ grantFP(20); grantAchievement('streak_7','7 ngày streak','Bạn giữ streak 7 ngày liên tiếp'); } if(streak === 30){ grantFP(100); grantAchievement('streak_30','30 ngày streak','Bạn giữ streak 30 ngày liên tiếp'); } }
+    }
+    try{ safeGet('audio-bell')?.play()?.catch(()=>{});
+    safeGet('audio-complete')?.play()?.catch(()=>{});}catch(e){}
+    showToast('Hoàn thành +' + Math.floor(targetSec/60) + ' FP', 'success'); checkLevelUp(); if(cycleCount >= cyclesGoal){ grantAchievement('pomodoro_master','Pomodoro Master','Hoàn thành 4 cycles'); cycleCount = 0; }
+  } else {
+    if(currentUser) currentUser.chain = Math.max(0, Math.floor((currentUser.chain||0)/2)); try{ safeGet('audio-fail')?.play()?.catch(()=>{});}catch(e){} if(navigator.vibrate) navigator.vibrate([200,100,200]); showToast('Phiên bị hủy','warn');
+  }
+  saveCurrentUser(); renderUser(); renderLeaderboard(); updateMiniProgress(); updateLevelUI(); }
+
+function skipSession(){ if(isFocusing) endSession(false); else showToast('Không có phiên đang chạy'); }
+/* ============================================================
+   🔥 FULLSCREEN ANTI-CHEAT PRO v3.0
+   (Không sửa code cũ – chỉ bổ sung)
+============================================================ */
+
+let AUTO_REENTER_FULLSCREEN = true;   // bật/tắt auto re-enter fullscreen
+
+// Flash cảnh báo toàn màn
+function createFullscreenFlash() {
+    let f = document.createElement("div");
+    f.id = "__flashFullscreen";
+    f.style.position = "fixed";
+    f.style.inset = "0";
+    f.style.background = "rgba(255,0,0,0.45)";
+    f.style.backdropFilter = "blur(4px)";
+    f.style.zIndex = "9999999999";
+    f.style.display = "flex";
+    f.style.alignItems = "center";
+    f.style.justifyContent = "center";
+    f.style.fontSize = "28px";
+    f.style.fontWeight = "800";
+    f.style.color = "#fff";
+    f.innerText = "⚠ THOÁT FULLSCREEN — PHIÊN NGUY CẤP";
+    document.body.appendChild(f);
+
+    setTimeout(() => f.remove(), 1200);
+}
+
+// Chặn thao tác tạm thời
+function freezeUserInput(sec = 2) {
+    let b = document.createElement("div");
+    b.style.position = "fixed";
+    b.style.inset = "0";
+    b.style.zIndex = "9999999998";
+    b.style.background = "transparent";
+    document.body.appendChild(b);
+    setTimeout(() => b.remove(), sec * 1000);
+}
+
+// Sự kiện nâng cấp
+document.addEventListener("fullscreenchange", () => {
+    if (!document.fullscreenElement && isFocusing) {
+
+        /* 1. âm cảnh báo ngay lập tức */
+        try { safeGet('audio-fail')?.play()?.catch(() => {}); } catch (e) {}
+
+        /* 2. toast thông báo */
+        showToast("❗ Bạn vừa rời fullscreen — Phiên sắp hủy!", "warn");
+
+        /* 3. flash đỏ toàn màn hình */
+        createFullscreenFlash();
+
+        /* 4. rung mạnh */
+        if (navigator.vibrate) navigator.vibrate([180, 80, 180]);
+
+        /* 5. khóa tạm input 2 giây */
+        freezeUserInput(2);
+
+        /* 6. tự bật lại fullscreen sau 1 giây */
+        if (AUTO_REENTER_FULLSCREEN) {
+            setTimeout(() => {
+                try {
+                    document.documentElement.requestFullscreen?.();
+                    showToast("Đã tự khôi phục Fullscreen!", "success");
+                } catch (err) {}
+            }, 900);
+        }
+
+        /* 7. gọi cơ chế hủy phiên cũ */
+        evaluatePotentialExit("fullscreenchange_pro");
+    }
+});
+
+// Nếu người dùng ALT+TAB (window blur)
+window.addEventListener("blur", () => {
+    if (isFocusing) {
+        try { safeGet('audio-fail')?.play()?.catch(() => {}); } catch (e) {}
+        showToast("⚠ Rời ứng dụng — phiên sẽ kết thúc!", "warn");
+        createFullscreenFlash();
+        if (navigator.vibrate) navigator.vibrate([200, 120, 200]);
+        evaluatePotentialExit("blur-pro");
+    }
+});
+
+
+/* ========== Level / XP ========== */
+function getLevel(){ const totalSecs = Object.values(subjectSeconds || {}).reduce((s,v)=>s+v,0); return Math.floor(totalSecs / 1800) + 1; }
+function checkLevelUp(){ const lvl = getLevel(); if(lvl > lastLevel){ lastLevel = lvl; grantAchievement('level_'+lvl, 'LEVEL ' + lvl, 'Bạn đã đạt level ' + lvl); try{ safeGet('audio-level')?.play()?.catch(()=>{});}catch(e){} } updateLevelUI(); }
+function updateLevelUI(){ safeGet('levelBadge') && (safeGet('levelBadge').innerText = getLevel()); }
+
+/* ========== Streak UI ========== */
+function updateStreakUI(){ const el = safeGet('streakCount'); if(el) el.innerText = String(streak || 0); }
+
+/* ========== Helpers ========== */
+function escapeHtml(str){ if(!str) return ''; return String(str).replace(/[&<>"]+/g, function(s){ return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[s]) }); }
+
+/* ========== UI Wiring ========== */
+function applyTheme(name){ const map = { ocean:{bg:'linear-gradient(135deg,#06b6d4,#0ea5e9)',accent:'#0ea5e9'}, sunset:{bg:'linear-gradient(135deg,#ff7a59,#f97316)',accent:'#fb923c'}, forest:{bg:'linear-gradient(135deg,#16a34a,#4ade80)',accent:'#22c55e'}, cyberpunk:{bg:'linear-gradient(135deg,#a78bfa,#06b6d4)',accent:'#8b5cf6'}, sakura:{bg:'linear-gradient(135deg,#ffb7c5,#ff77a9)',accent:'#fb7185'} };
+  const t = map[name] || map.ocean; document.body.style.background = t.bg; document.documentElement.style.setProperty('--accent', t.accent); if(currentUser){ currentUser.theme = name; currentUser.unlockedThemes = currentUser.unlockedThemes || []; if(!currentUser.unlockedThemes.includes(name)) currentUser.unlockedThemes.push(name); saveCurrentUser(); } }
+
+function wireUI(){ safeGet('openRegisterInline')?.addEventListener('click', switchToRegister); safeGet('openLoginInline')?.addEventListener('click', switchToLogin); safeGet('backToLogin')?.addEventListener('click', switchToLogin); safeGet('registerBtn')?.addEventListener('click', registerUser); safeGet('loginBtn')?.addEventListener('click', loginUser); safeGet('demoBtn')?.addEventListener('click', switchToRegister);
+  safeGet('addQuest')?.addEventListener('click', ()=>{ const t=(safeGet('newQuestText')?.value||'').trim(); if(!t) return; const token = localStorage.getItem('TOKEN'); if(token){ FakeServer.api('/quests','POST',{ text: t }, token).then(res=>{ if(res.quest) renderQuests(); }); } else { quests.push({id:Date.now(),text:t,done:false}); localStorage.setItem('fe_quests', JSON.stringify(quests)); renderQuests(); } showToast('Đã thêm quest'); safeGet('newQuestText').value=''; });
+  safeGet('startBtn')?.addEventListener('click', startFocus); safeGet('stopBtn')?.addEventListener('click', ()=> endSession(false)); safeGet('skipBtn')?.addEventListener('click', skipSession);
+
+  safeGet('avatarBtn')?.addEventListener('click', ()=>{ const f=document.createElement('input'); f.type='file'; f.accept='image/*'; f.onchange=(ev)=>{ const file=ev.target.files[0]; if(!file) return; const r=new FileReader(); r.onload=()=>{ const url=r.result; safeGet('avatarImg')&&(safeGet('avatarImg').src=url); safeGet('profilePic')&&(safeGet('profilePic').src=url); if(currentUser){ currentUser.avatar=url; saveCurrentUser(); } }; r.readAsDataURL(file); }; f.click(); });
+
+  safeGet('theme')?.addEventListener('change',(e)=>{ applyTheme(e.target.value); });
+  function refreshThemeOptions(){ const sel=safeGet('theme'); if(!sel) return; const opts=['ocean','sunset','forest','cyberpunk','sakura']; sel.innerHTML=''; opts.forEach(o=>{ const opt=document.createElement('option'); opt.value=o; opt.innerText=o.charAt(0).toUpperCase()+o.slice(1); sel.appendChild(opt); }); if(currentUser && currentUser.theme) sel.value=currentUser.theme; window.refreshThemeOptions = refreshThemeOptions; }
+  safeGet('toggle-theme')?.addEventListener('click', ()=>{ const prefers = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches; document.body.setAttribute('data-theme', prefers ? 'cyberpunk' : 'ocean'); showToast('Theme updated'); });
+  safeGet('unlockBtn')?.addEventListener('click', ()=>{ safeGet('lockOverlay').style.display='none'; }); safeGet('bigClose')?.addEventListener('click', closeBigPopup);
+  safeGet('streakBox')?.addEventListener('click', ()=>{ if(!isAuthenticated){ showToast('Đăng nhập để xem streak','warn'); return; } showBigPopup('Chuỗi tập trung', 'Bạn đã có chuỗi ' + (streak||0) + ' ngày. Hoàn thành ít nhất 1 phiên mỗi ngày để duy trì.'); });
+
+  (function createLogoutBtn(){ const header = document.querySelector('.header'); if(!header) return; const btn=document.createElement('button'); btn.innerText='Đăng xuất'; btn.className='btn ghost'; btn.style.marginLeft='8px'; btn.addEventListener('click', ()=>{ if(confirm('Bạn muốn đăng xuất?')) logoutUser(); }); const controls = header.querySelector('div[style*="display:flex"]'); if(controls) document.body.appendChild(btn); })();
+
+  // loot modal close
+  safeGet('lootClose')?.addEventListener('click', ()=>{ safeGet('lootModal').style.display='none'; });
+}
+
+/* ========== Init ========== */
+function init(){ wireUI(); users = JSON.parse(localStorage.getItem(storageKey) || '{}'); loadAppState(); loadStreak(); const token = localStorage.getItem('TOKEN'); if(token){ FakeServer.api('/user/me','GET',null, token).then(res=>{ if(!res.error){ currentUser=res.user; isAuthenticated=true; users[currentUser.email]=currentUser; saveUsersToStorage(); safeGet('authModal').style.display='none'; safeGet('mainContent').style.display='block'; renderUser(); renderQuests(); renderStore(); renderLeaderboard(); renderAchievements(); lastLevel = getLevel(); } }).catch(()=>{ safeGet('authModal').style.display='flex'; safeGet('mainContent').style.display='none'; switchToLogin(); }); } else { safeGet('authModal').style.display='flex'; safeGet('mainContent').style.display='none'; switchToLogin(); }
+  renderQuests(); renderStore(); renderAchievements(); renderLeaderboard(); if(!localStorage.getItem('fe_seeded')){ quests=[{id:1,text:'Học Toán 25 phút',done:false},{id:2,text:'Đọc 20 trang sách',done:false}]; achievements=[]; localStorage.setItem('fe_quests', JSON.stringify(quests)); localStorage.setItem('fe_achievements', JSON.stringify(achievements)); localStorage.setItem('fe_seeded','1'); renderQuests(); }
+}
+
+document.addEventListener('DOMContentLoaded', ()=>{ init(); });
+</script>
+<!-- ============================================
+     FOCUSED EXTENSION PACK v1.0
+     (KHÔNG SỬA CODE CŨ – CHỈ BỔ SUNG)
+================================================= -->
+<script>
+// ======================= WAKE LOCK =======================
+let __wakeLock = null;
+async function __requestWakeLock() {
+    try {
+        if ("wakeLock" in navigator) {
+            __wakeLock = await navigator.wakeLock.request("screen");
+            console.log("[WakeLock] Enabled");
+        }
+    } catch (e) {
+        console.warn("Wake lock error:", e);
+    }
+}
+function __releaseWakeLock() {
+    if (__wakeLock) {
+        __wakeLock.release();
+        __wakeLock = null;
+    }
+}
+
+// AUTO-ACTIVATE WAKE LOCK KHI BẮT ĐẦU POMODORO GỐC
+if (typeof startPomodoro === "function") {
+    const _oldStart = startPomodoro;
+    startPomodoro = function() {
+        __requestWakeLock();
+        _oldStart();
+    };
+}
+if (typeof stopPomodoro === "function") {
+    const _oldStop = stopPomodoro;
+    stopPomodoro = function() {
+        __releaseWakeLock();
+        _oldStop();
+    };
+}
+
+
+// ================== HARD MODE – KHÔNG ĐƯỢC RỜI TAB ==================
+let __hardMode = false;
+document.addEventListener("visibilitychange", () => {
+    if (__hardMode && document.hidden) {
+        alert("❗ Bạn đã bật HARD MODE\nRời tab = HUỶ phiên học!");
+        if (typeof stopPomodoro === "function") stopPomodoro();
+    }
+});
+
+// GẮN HARD MODE VÀO UI CŨ (NẾU TỒN TẠI NÚT ID #hardModeBtn)
+setTimeout(() => {
+    const btn = document.querySelector("#hardModeBtn, #hardMode, #hard_mode");
+    if (btn) {
+        btn.addEventListener("click", () => {
+            __hardMode = !__hardMode;
+            btn.innerText = __hardMode ? "HARD MODE: ON" : "HARD MODE";
+            btn.style.background = __hardMode ? "#ef4444" : "";
+        });
+    }
+}, 500);
+
+
+
+// ================== DAILY REPORT ======================
+function __updateDailyReport(seconds, subject) {
+    const key = "FE_DAILY_REPORT";
+    const db = JSON.parse(localStorage.getItem(key) || "{}");
+    
+    const day = new Date().toISOString().slice(0,10);
+    db[day] = db[day] || { total:0, subjects:{} };
+
+    db[day].total += seconds;
+    db[day].subjects[subject] = (db[day].subjects[subject] || 0) + seconds;
+
+    localStorage.setItem(key, JSON.stringify(db));
+}
+
+// GHIM VÀO POMODORO CŨ
+if (typeof onPomodoroFinish === "function") {
+    const _oldFinish = onPomodoroFinish;
+    onPomodoroFinish = function(duration, subject) {
+        __updateDailyReport(duration * 60, subject);
+        _oldFinish(duration, subject);
+    };
+}
+
+<div style="margin-top:20px">
+    <h3 style="margin:0 0 10px 0;font-weight:800">📊 Biểu đồ thời gian học</h3>
+    <canvas id="focusGraph" width="700" height="260" style="width:100%;max-width:800px;"></canvas>
+</div>
+
+
+// ================= MUSIC FOCUS ENGINE ====================
+const __focusPlaylists = {
+    rain: "https://actions.google.com/sounds/v1/weather/rain_and_thunder.ogg",
+    cafe: "https://actions.google.com/sounds/v1/ambiences/cafe.ogg",
+    focus: "https://actions.google.com/sounds/v1/ambiences/busy_office.ogg"
+};
+
+window.playFocusMusic = function(type = "rain") {
+    let a = document.getElementById("focusMusicPlayer");
+    if (!a) {
+        a = document.createElement("audio");
+        a.id = "focusMusicPlayer";
+        a.loop = true;
+        a.style.display = "none";
+        document.body.appendChild(a);
+    }
+    a.src = __focusPlaylists[type] || __focusPlaylists.rain;
+    a.play().catch(()=>{});
+};
+
+
+
+// =============== LOOTBOX ANIMATION (ADD-ON) ==================
+function spawnLootParticles(container) {
+    for (let i = 0; i < 25; i++) {
+        const p = document.createElement("div");
+        p.style.position = "absolute";
+        p.style.width = "8px";
+        p.style.height = "8px";
+        p.style.borderRadius = "50%";
+        p.style.background = "#" + Math.floor(Math.random()*16777215).toString(16);
+        p.style.left = "50%";
+        p.style.top = "50%";
+        container.appendChild(p);
+
+        const dx = (Math.random() - 0.5) * 250;
+        const dy = (Math.random() - 0.5) * 250;
+
+        p.animate([
+            { transform: "translate(0,0) scale(1)", opacity: 1 },
+            { transform: `translate(${dx}px, ${dy}px) scale(0.2)`, opacity: 0 }
+        ], {
+            duration: 800 + Math.random()*600,
+            easing: "ease-out"
+        }).onfinish = () => p.remove();
+    }
+}
+
+// GHIM VÀO MỞ LOOTBOX CŨ (NẾU FUNCTION NAME TỒN TẠI)
+if (typeof openLootbox === "function") {
+    const _open = openLootbox;
+    openLootbox = function() {
+        const container = document.querySelector("#lootboxArea, #lootScene, .lootbox-area");
+        if (container) spawnLootParticles(container);
+        _open();
+    };
+}
+
+
+
+// ================= AI COACH – NHẮC NHỞ NGẮN ====================
+function aiCoachNudge() {
+    const lines = [
+        "📌 Mẹo: Chỉ cần tập trung 5 phút tiếp theo thôi!",
+        "💡 Nhắc nhẹ: Đặt mục tiêu thật nhỏ để dễ hoàn thành.",
+        "🔥 Bạn đang tiến bộ rồi, đừng dừng lại!",
+        "🎯 Tập trung vào *1 việc duy nhất* trong 10 phút."
+    ];
+    const msg = lines[Math.floor(Math.random()*lines.length)];
+    console.log("[AI Coach]", msg);
+}
+
+setInterval(aiCoachNudge, 1000*60*7); // mỗi 7 phút nhắc 1 lần
+
+
+
+// ================== BUSINESS BOOST PACK =====================
+window.applyXPBoost = function(minutes = 20) {
+    const endAt = Date.now() + minutes * 60 * 1000;
+    localStorage.setItem("FE_XP_BOOST", endAt);
+    alert("🔥 XP BOOST kích hoạt trong " + minutes + " phút!");
+};
+
+function checkBoostActive() {
+    const end = Number(localStorage.getItem("FE_XP_BOOST"));
+    return end && Date.now() < end;
+}
+
+if (typeof rewardFP === "function") {
+    const _oldReward = rewardFP;
+    rewardFP = function(base) {
+        if (checkBoostActive()) base *= 2;
+        return _oldReward(base);
+    };
+}
+
+console.log("%cFOCUSED EXTENSION PACK v1.0 LOADED", "color:#0af;font-weight:bold");
+</script>
+
+</script>
+<!-- ========== NOTION-STYLE FOCUS GRAPH EXTENSION ========== -->
+<script>
+// Lấy dữ liệu Daily Report cũ (bạn đã có hệ thống log)
+function __getFocusData() {
+    const db = JSON.parse(localStorage.getItem("FE_DAILY_REPORT") || "{}");
+    const days = Object.keys(db).sort();
+    return days.map(d => ({
+        day: d,
+        mins: Math.round((db[d].total || 0) / 60)
+    }));
+}
+
+// Hàm vẽ line chart tối giản kiểu Notion
+function __drawFocusGraph() {
+    const canvas = document.getElementById("focusGraph");
+    if (!canvas) return;
+
+    const ctx = canvas.getContext("2d");
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+
+    const data = __getFocusData();
+    if (data.length === 0) return;
+
+    const W = canvas.width;
+    const H = canvas.height;
+    const padding = 40;
+
+    // X-axis (ngày)
+    const labels = data.map(x => x.day.slice(5));
+    const values = data.map(x => x.mins);
+
+    const maxValue = Math.max(...values, 10);
+    const stepX = (W - padding * 2) / (values.length - 1);
+
+    // Vẽ trục
+    ctx.strokeStyle = "rgba(255,255,255,0.15)";
+    ctx.beginPath();
+    ctx.moveTo(padding, H - padding);
+    ctx.lineTo(W - padding, H - padding);
+    ctx.stroke();
+
+    // Line
+    ctx.strokeStyle = "#3b82f6";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+
+    values.forEach((v, i) => {
+        const x = padding + i * stepX;
+        const y = H - padding - (v / maxValue) * (H - padding * 2);
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+    });
+
+    ctx.stroke();
+
+    // Điểm tròn
+    values.forEach((v, i) => {
+        const x = padding + i * stepX;
+        const y = H - padding - (v / maxValue) * (H - padding * 2);
+
+        ctx.beginPath();
+        ctx.fillStyle = "#60a5fa";
+        ctx.arc(x, y, 4, 0, Math.PI * 2);
+        ctx.fill();
+    });
+
+    // Nhãn trục X
+    ctx.fillStyle = "rgba(255,255,255,0.7)";
+    ctx.font = "12px Inter";
+
+    labels.forEach((d, i) => {
+        const x = padding + i * stepX;
+        ctx.fillText(d, x - 10, H - padding + 18);
+    });
+
+    // Nhãn tổng
+    const sum = values.reduce((a,b)=>a+b,0);
+    ctx.fillStyle = "rgba(255,255,255,0.85)";
+    ctx.font = "14px Inter";
+    ctx.fillText("Tổng: " + sum + " phút", padding, padding - 12);
+}
+
+// render tự động khi trang mở
+setTimeout(__drawFocusGraph, 800);
+
+// render lại mỗi 5 phút (phòng khi user học thêm)
+setInterval(__drawFocusGraph, 1000 * 60 * 5);
+</script>
+<!-- ======================================================= -->
+<!-- ========== ANALYTICS & PREMIUM EXTENSION v1.0 ===========
+     Adds:
+      - Weekly & Monthly Insight (canvas charts)
+      - Heatmap (GitHub style) for recent 90 days
+      - Premium Dashboard (purchase with FP)
+      - Motivational popups on Pomodoro completion
+     NOTE: This script only ADDS features and attempts to hook existing functions safely.
+============================================================= -->
+<style>
+/* Minimal styles for analytics UI */
+.__fe_card { background: rgba(255,255,255,0.03); border-radius:12px; padding:14px; margin:12px 0; border:1px solid rgba(255,255,255,0.04); color: #fff; }
+.__fe_header_btn { position: fixed; right: 18px; bottom: 18px; z-index:140000; padding:12px 14px; border-radius:12px; background:linear-gradient(135deg,#06b6d4,#0ea5e9); color:#fff; cursor:pointer; box-shadow:0 8px 30px rgba(14,165,233,.18); font-weight:700}
+.__fe_dashboard { position: fixed; right: 18px; top: 80px; width:380px; max-height:80vh; overflow:auto; z-index:140000; padding:14px; background:rgba(8,10,12,0.92); border-radius:12px; box-shadow:0 18px 60px rgba(0,0,0,.6); border:1px solid rgba(255,255,255,0.04); }
+.__fe_canvas { width:100%; height:120px; background:transparent; display:block; margin-top:8px; }
+.__fe_heatmap { display:flex; flex-wrap:wrap; gap:4px; margin-top:8px; }
+.__fe_square { width:14px; height:14px; border-radius:3px; background:#0f172a; opacity:0.9; }
+.__fe_tooltip { position:fixed; background:#111; color:#fff; padding:6px 8px; border-radius:6px; font-size:12px; z-index:150000; pointer-events:none; opacity:0; transition:opacity .12s }
+.__fe_promo { padding:10px; background:linear-gradient(90deg,#f97316,#fb7185); color:#fff; border-radius:10px; margin-top:8px; text-align:center; font-weight:700; cursor:pointer }
+.__fe_mpopup { position:fixed; left:50%; top:18%; transform:translateX(-50%); z-index:160000; background:linear-gradient(180deg,#fff,#f3f4f6); color:#000; padding:18px 22px; border-radius:12px; box-shadow:0 20px 60px rgba(0,0,0,.45); display:flex; align-items:center; gap:12px; }
+</style>
+
+<!-- Dashboard button + container -->
+<div id="fe_analytics_btn" class="__fe_header_btn" title="Open FocusED Analytics">Analytics</div>
+<div id="fe_dashboard" class="__fe_dashboard" style="display:none" aria-hidden="true">
+  <div style="display:flex;justify-content:space-between;align-items:center">
+    <div style="font-weight:800">FocusED Insights</div>
+    <div style="opacity:.8;font-size:12px">Realtime • Privacy: Local</div>
+  </div>
+
+  <div class="__fe_card">
+    <div style="font-weight:700">Weekly Insight</div>
+    <canvas id="fe_weekly_chart" class="__fe_canvas" width="340" height="120"></canvas>
+    <div id="fe_weekly_summary" style="margin-top:8px;font-size:13px;opacity:.85"></div>
+  </div>
+
+  <div class="__fe_card">
+    <div style="font-weight:700">Monthly Insight (30 days)</div>
+    <canvas id="fe_monthly_chart" class="__fe_canvas" width="340" height="120"></canvas>
+    <div id="fe_monthly_summary" style="margin-top:8px;font-size:13px;opacity:.85"></div>
+  </div>
+
+  <div class="__fe_card">
+    <div style="font-weight:700">Activity Heatmap (90 days)</div>
+    <div id="fe_heatmap" class="__fe_heatmap"></div>
+    <div id="fe_heatmap_legend" style="margin-top:8px;font-size:12px;opacity:.8">Less ▦ ▦ ▦ ▦ ▦ More</div>
+  </div>
+
+  <div class="__fe_card">
+    <div style="font-weight:700">Premium Dashboard</div>
+    <div style="margin-top:8px;font-size:13px;opacity:.9">Unlock advanced analytics, export CSV, weekly coaching tips.</div>
+    <div id="fe_promo" class="__fe_promo" role="button">Purchase Premium — US$100</div>
+    <div id="fe_premium_status" style="margin-top:8px;font-size:13px;opacity:.85"></div>
+  </div>
+
+  <div style="text-align:center;margin-top:10px"><button id="fe_close_dashboard" class="btn ghost">Close</button></div>
+</div>
+
+<div id="fe_tooltip" class="__fe_tooltip"></div>
+
+<script>
+(function(){
+  // Utilities
+  function $(id){return document.getElementById(id);}
+  function safe(fn){ try{ fn(); }catch(e){ console.warn('FE-EXT error', e); } }
+
+  // DATA SOURCE: reads FE_DAILY_REPORT localStorage (created by earlier extension)
+  function fetchReportDB(){
+    return JSON.parse(localStorage.getItem('FE_DAILY_REPORT') || '{}');
+  }
+
+  // Convert DB -> array of {date, mins} sorted ascending
+  function dbToArray(db){
+    const keys = Object.keys(db).sort();
+    return keys.map(k=>({ date:k, mins: Math.round((db[k].total||0)/60) }));
+  }
+
+  // Get last N days (include zeros)
+  function getLastNDaysArray(n){
+    const arr=[];
+    for(let i=n-1;i>=0;i--){
+      const d=new Date(); d.setDate(d.getDate()-i);
+      const key=d.toISOString().slice(0,10);
+      const db=fetchReportDB();
+      const mins = Math.round(((db[key]||{total:0}).total||0)/60);
+      arr.push({date:key, mins});
+    }
+    return arr;
+  }
+
+  // DRAW SIMPLE LINE CHART
+  function drawLine(canvas, data, color="#60a5fa", labelPrefix=""){
+    if(!canvas) return;
+    const ctx = canvas.getContext('2d');
+    const W = canvas.width; const H = canvas.height;
+    ctx.clearRect(0,0,W,H);
+
+    const padding = 30;
+    const vals = data.map(d=>d.mins);
+    const maxVal = Math.max(1, ...vals);
+    const stepX = (W - padding*2) / Math.max(1, vals.length-1);
+
+    // background grid lines
+    ctx.strokeStyle = "rgba(255,255,255,0.06)";
+    ctx.lineWidth = 1;
+    for(let g=0;g<4;g++){
+      const y = padding + g*(H - padding*2)/3;
+      ctx.beginPath(); ctx.moveTo(padding, y); ctx.lineTo(W-padding, y); ctx.stroke();
+    }
+
+    // area gradient
+    const grad = ctx.createLinearGradient(0,0,0,H);
+    grad.addColorStop(0, hexToRgba(color,0.22));
+    grad.addColorStop(1, hexToRgba(color,0.02));
+
+    // build path
+    ctx.beginPath();
+    data.forEach((pt, i)=>{
+      const x = padding + i*stepX;
+      const y = H - padding - (pt.mins/maxVal)*(H - padding*2);
+      if(i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+    });
+    ctx.lineWidth=2.5;
+    ctx.strokeStyle = color;
+    ctx.stroke();
+
+    // fill area under curve
+    ctx.lineTo(W-padding, H-padding);
+    ctx.lineTo(padding, H-padding);
+    ctx.closePath();
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    // dots and labels
+    data.forEach((pt,i)=>{
+      const x = padding + i*stepX;
+      const y = H - padding - (pt.mins/maxVal)*(H - padding*2);
+      ctx.beginPath(); ctx.fillStyle = color; ctx.arc(x,y,3.5,0,Math.PI*2); ctx.fill();
+      if(i%Math.ceil(Math.max(1, data.length/7))===0){
+        ctx.fillStyle = "rgba(255,255,255,0.75)";
+        ctx.font="11px Inter";
+        ctx.fillText(pt.date.slice(5), x-14, H-10);
+      }
+    });
+
+    // summary label
+    const sum = vals.reduce((a,b)=>a+b,0);
+    ctx.fillStyle = "rgba(255,255,255,0.9)";
+    ctx.font = "13px Inter";
+    ctx.fillText(labelPrefix + " " + sum + " phút", padding, 18);
+  }
+
+  function hexToRgba(hex, alpha){
+    if(!hex) return "rgba(96,165,250,"+alpha+")";
+    const c = hex.replace('#','');
+    const r = parseInt(c.substring(0,2),16);
+    const g = parseInt(c.substring(2,4),16);
+    const b = parseInt(c.substring(4,6),16);
+    return `rgba(${r},${g},${b},${alpha})`;
+  }
+
+  // HEATMAP: builds squares for last 90 days grouped by week (7 columns)
+  function renderHeatmap(containerId, days=90){
+    const container = $(containerId);
+    if(!container) return;
+    container.innerHTML = '';
+    const arr = getLastNDaysArray(days);
+    // compute intensity buckets (0..4)
+    const vals = arr.map(x=>x.mins);
+    const max = Math.max(1, ...vals);
+    arr.forEach((d, i)=>{
+      const sq = document.createElement('div');
+      sq.className = '__fe_square';
+      const intensity = Math.ceil((d.mins / max) * 4); // 0..4
+      const colors = ['#0f172a','#bbdefb','#7fb3ff','#3b82f6','#075985']; // from empty->intense
+      const c = colors[Math.max(0, Math.min(4, intensity))];
+      sq.style.background = c;
+      sq.dataset.date = d.date;
+      sq.dataset.mins = d.mins;
+      sq.title = `${d.date}: ${d.mins} phút`;
+      container.appendChild(sq);
+    });
+  }
+
+  // PREMIUM: simple purchase flow (local)
+  function isPremiumUser(){
+    try{
+      if(typeof currentUser === 'object' && currentUser && currentUser.email){
+        const key = 'FE_PREMIUM_' + currentUser.email;
+        return localStorage.getItem(key) === '1';
+      }
+      return false;
+    }catch(e){ return false; }
+  }
+  function setPremiumUser(flag=true){
+    if(typeof currentUser === 'object' && currentUser && currentUser.email){
+      const key='FE_PREMIUM_' + currentUser.email;
+      if(flag) localStorage.setItem(key,'1'); else localStorage.removeItem(key);
+      if(typeof saveCurrentUser === 'function') saveCurrentUser();
+    }
+  }
+  function purchasePremium(){
+    if(typeof currentUser !== 'object' || !currentUser){ alert('Vui lòng đăng nhập để mua Premium'); return; }
+    const cost = 500;
+    if(!confirm(`Mua Premium với giá ${cost} FP?`)) return;
+    if((currentUser.fp||0) < cost){ alert('Không đủ FP'); return; }
+    // Deduct locally and mark premium
+    currentUser.fp = (currentUser.fp||0) - cost;
+    setPremiumUser(true);
+    if(typeof saveCurrentUser === 'function') saveCurrentUser();
+    if(typeof renderUser === 'function') renderUser();
+    alert('🎉 Bạn đã nâng cấp lên Premium! Truy cập bảng Premium ngay.');
+    renderPremiumStatus();
+  }
+  function renderPremiumStatus(){
+    const el = $('fe_premium_status');
+    if(!el) return;
+    el.innerText = isPremiumUser() ? 'Bạn là Premium ✅' : 'Chưa nâng cấp';
+  }
+
+  // Motivational popup (on successful endSession)
+  function showMotivationalPopup(detailText){
+    // Create popup
+    const mp = document.createElement('div');
+    mp.className = '__fe_mpopup';
+    mp.innerHTML = `<div style="width:48px;height:48px;border-radius:10px;background:linear-gradient(135deg,#06b6d4,#0ea5e9);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800">+FP</div>
+      <div><div style="font-weight:800">Tuyệt vời! Hoàn thành phiên</div><div style="opacity:.8;margin-top:6px">${detailText}</div></div>
+      <div style="margin-left:8px"><button id="__fe_mpopup_close" class="btn">Ok</button></div>`;
+    document.body.appendChild(mp);
+    // simple confetti using particles
+    for(let i=0;i<28;i++){
+      const p=document.createElement('div');
+      p.style.position='fixed';
+      p.style.left = (window.innerWidth/2 + (Math.random()-0.5)*200) + 'px';
+      p.style.top = (window.innerHeight*0.18 + (Math.random()-0.5)*50) + 'px';
+      p.style.width='8px'; p.style.height='12px'; p.style.background = ['#f97316','#60a5fa','#34d399','#f43f5e'][Math.floor(Math.random()*4)];
+      p.style.borderRadius='2px'; p.style.zIndex=170000;
+      document.body.appendChild(p);
+      p.animate([{ transform:'translateY(0) rotate(0)', opacity:1 }, { transform:`translateY(${200 + Math.random()*120}px) rotate(${(Math.random()*360)}deg)`, opacity:0 }], { duration:900+Math.random()*600, easing:'cubic-bezier(.2,.8,.2,1)' }).onfinish=()=>p.remove();
+    }
+    // close handler
+    mp.querySelector('#__fe_mpopup_close').addEventListener('click', ()=> mp.remove());
+    setTimeout(()=>{ try{ mp.remove(); }catch(e){} }, 6000);
+  }
+
+  // Hook into existing endSession(success) if present
+  if(typeof endSession === 'function'){
+    const _oldEnd = endSession;
+    endSession = function(success){
+      try{
+        _oldEnd(success);
+      }catch(e){ console.warn('Old endSession error', e); }
+      // AFTER original logic: update reports & UI
+      try{
+        // if success, get last duration from globals if available; fallback to 25 minutes
+        let minutes = 0;
+        if(success){
+          try{
+            // try to guess from targetSec global
+            if(typeof targetSec !== 'undefined' && Number(targetSec)>0) minutes = Math.round(targetSec/60);
+            else minutes = 25;
+            // write to FE_DAILY_REPORT (seconds)
+            const key = 'FE_DAILY_REPORT';
+            const db = JSON.parse(localStorage.getItem(key) || '{}');
+            const today = new Date().toISOString().slice(0,10);
+            db[today] = db[today] || { total:0, subjects:{} };
+            db[today].total = (db[today].total || 0) + (minutes*60);
+            const subj = (typeof subject !== 'undefined' && subject) ? subject : 'General';
+            db[today].subjects[subj] = (db[today].subjects[subj]||0) + (minutes*60);
+            localStorage.setItem(key, JSON.stringify(db));
+            // update charts & heatmap
+            safe(() => { drawAllCharts(); renderHeatmap('fe_heatmap', 90); });
+            // show motivational popup if success
+            showMotivationalPopup(`Bạn nhận ${minutes} FP — Keep it up!`);
+          }catch(e){ console.warn('FE analytics: update report failed', e); }
+        } else {
+          // canceled sessions: optional logic (no reward)
+        }
+      }catch(e){ console.warn('FE analytics post-endSession error', e); }
+    };
+  }
+
+  // Draw both weekly and monthly charts
+  function drawAllCharts(){
+    try{
+      // weekly: last 7 days
+      const wdata = getLastNDaysArray(7);
+      drawLine($('fe_weekly_chart'), wdata, '#60a5fa', 'Tuần:');
+
+      // monthly: last 30 days aggregated per day
+      const mdata = getLastNDaysArray(30);
+      drawLine($('fe_monthly_chart'), mdata, '#f59e0b', 'Tháng:');
+
+      // summary texts
+      const wsum = wdata.reduce((a,b)=>a+b.mins,0);
+      const msum = mdata.reduce((a,b)=>a+b.mins,0);
+      $('fe_weekly_summary').innerText = `Tổng tuần: ${wsum} phút • Trung bình: ${Math.round(wsum/7)} phút/ngày`;
+      $('fe_monthly_summary').innerText = `Tổng 30 ngày: ${msum} phút • Trung bình: ${Math.round(msum/30)} phút/ngày`;
+
+      // render heatmap
+      renderHeatmap('fe_heatmap', 90);
+    }catch(e){ console.warn('drawAllCharts error', e); }
+  }
+
+  // Buttons & events
+  $('fe_analytics_btn').addEventListener('click', ()=>{
+    const el=$('fe_dashboard');
+    if(el.style.display==='none'){ el.style.display='block'; $('fe_analytics_btn').innerText='Close Analytics'; drawAllCharts(); } else { el.style.display='none'; $('fe_analytics_btn').innerText='Analytics'; }
+    renderPremiumStatus();
+  });
+  $('fe_close_dashboard').addEventListener('click', ()=>{ $('fe_dashboard').style.display='none'; $('fe_analytics_btn').innerText='Analytics'; });
+
+  // premium purchase
+  $('fe_promo').addEventListener('click', purchasePremium);
+
+  // initial render (if mainContent present, try to auto-open small)
+  setTimeout(()=>{
+    drawAllCharts();
+    renderPremiumStatus();
+  }, 700);
+
+  // Auto redraw on interval (in case daily logs update)
+  setInterval(drawAllCharts, 1000*60*3);
+
+  // Tooltip for heatmap
+  const tooltip = $('fe_tooltip');
+  document.addEventListener('mouseover', (ev)=>{
+    const t = ev.target;
+    if(t && t.classList && t.classList.contains('__fe_square')){
+      tooltip.style.opacity = '1';
+      tooltip.innerText = `${t.dataset.date} — ${t.dataset.mins} phút`;
+      const rect = t.getBoundingClientRect();
+      tooltip.style.left = (rect.left) + 'px';
+      tooltip.style.top = (rect.top - 36) + 'px';
+    }
+  });
+  document.addEventListener('mouseout', (ev)=>{
+    if(ev.target && ev.target.classList && ev.target.classList.contains('__fe_square')){
+      tooltip.style.opacity='0';
+    }
+  });
+
+  // EXPORT CSV for premium users (adds extra feature to Premium Dashboard)
+  function exportCSV(){
+    const db = fetchReportDB();
+    const rows = [['date','minutes']];
+    Object.keys(db).sort().forEach(d => rows.push([d, Math.round((db[d].total||0)/60)]));
+    const csv = rows.map(r=>r.join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a'); a.href = url; a.download = 'focus_report.csv'; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+  }
+
+  // Add export button only visible to premium users
+  const premiumExportBtn = document.createElement('button');
+  premiumExportBtn.className = 'btn';
+  premiumExportBtn.style.marginTop='8px';
+  premiumExportBtn.style.display='none';
+  premiumExportBtn.innerText = 'Export CSV (Premium)';
+  $('fe_dashboard').querySelector('.__fe_card:last-child').appendChild(premiumExportBtn);
+
+  premiumExportBtn.addEventListener('click', ()=>{
+    if(!isPremiumUser()){ alert('Chỉ dành cho Premium'); return; }
+    exportCSV();
+  });
+
+  // Show export button when dashboard opens if premium
+  function refreshPremiumUI(){
+    premiumExportBtn.style.display = isPremiumUser() ? 'block' : 'none';
+  }
+
+  // tie renderPremiumStatus to refreshPremiumUI
+  const oldRenderPremiumStatus = renderPremiumStatus;
+  renderPremiumStatus = function(){ oldRenderPremiumStatus(); refreshPremiumUI(); };
+
+  // expose some functions for debugging
+  window.FE_ANALYTICS = { drawAllCharts, renderHeatmap, isPremiumUser, purchasePremium };
+
+})();
+</script>
+
+
+
+<!-- FOCUS ENHANCER SCRIPTS -->
+<script>
+(function(){
+  // safe selector
+  function $id(id){ return document.getElementById(id); }
+  function qs(sel, root=document){ return root.querySelector(sel); }
+
+  // Cute chime via WebAudio
+  function playCuteChime(){
+    try{
+      const now = ctx.currentTime;
+      const freqs = [880, 1320, 1760];
+      freqs.forEach((f,i)=>{
+        const o = ctx.createOscillator();
+        const g = ctx.createGain();
+        o.type = 'sine'; o.frequency.value = f;
+        o.connect(g); g.connect(ctx.destination);
+        const start = now + i*0.06;
+        g.gain.setValueAtTime(0, start);
+        g.gain.linearRampToValueAtTime(0.18, start+0.01);
+        g.gain.exponentialRampToValueAtTime(0.001, start+0.42);
+        o.start(start); o.stop(start+0.6);
+      });
+      const o2 = ctx.createOscillator(); const g2 = ctx.createGain();
+      o2.type='triangle'; o2.frequency.value=1320; o2.connect(g2); g2.connect(ctx.destination);
+      const s2 = now + 0.28; g2.gain.setValueAtTime(0, s2); g2.gain.linearRampToValueAtTime(0.08, s2+0.01); g2.gain.exponentialRampToValueAtTime(0.001, s2+0.26);
+      o2.start(s2); o2.stop(s2+0.32);
+    }catch(e){ /* ignore */ }
+  }
+
+  // Inject small toolbar controls into header (theme swatches + add-subject controls)
+  function injectToolbar(){
+    const header = qs('.header');
+    if(!header) return;
+    // avoid duplicate
+    if(qs('#enh_toolbar')) return;
+    const container = document.createElement('div');
+    container.id = 'enh_toolbar';
+    container.className = 'enh-toolbar';
+    container.style.display = 'flex';
+    container.style.alignItems = 'center';
+
+    // subject adder
+    const subjWrap = document.createElement('div');
+    subjWrap.className = 'enh-add-subject';
+    subjWrap.innerHTML = '<input id="enh_subject_input" class="enh-sub-input" placeholder="Thêm môn (ví dụ: Hóa lý)"/><button id="enh_add_sub" class="btn ghost">Thêm môn</button>';
+    container.appendChild(subjWrap);
+
+    // play test sound
+
+    // append to header right side (find controls container)
+    const right = header.querySelector('div[style*="display:flex;align-items:center"]') || header;
+    right.appendChild(container);
+
+    // wire add subject
+    document.getElementById('enh_add_sub').addEventListener('click', ()=>{
+      const v = (document.getElementById('enh_subject_input').value||'').trim();
+      if(!v) return showTempToast('Nhập tên môn để thêm');
+      const sel = $id('subjectSel');
+      if(!sel) return showTempToast('Không tìm thấy mục chọn môn');
+      // check duplicate
+      for(const o of sel.options){ if(o.value.toLowerCase()===v.toLowerCase()){ sel.value = o.value; document.getElementById('enh_subject_input').value=''; return showTempToast('Môn đã tồn tại'); } }
+      const opt = document.createElement('option'); opt.value = v; opt.textContent = v; sel.appendChild(opt); sel.value = v;
+      // persist simple list
+      const stored = JSON.parse(localStorage.getItem('fe_extra_subjects')||'[]'); stored.push(v); localStorage.setItem('fe_extra_subjects', JSON.stringify(stored));
+      document.getElementById('enh_subject_input').value='';
+      showTempToast('Đã thêm môn: '+v);
+    });
+  }
+
+  function loadExtraSubjects(){
+    const sel = $id('subjectSel'); if(!sel) return;
+    const arr = JSON.parse(localStorage.getItem('fe_extra_subjects')||'[]');
+    arr.forEach(s=>{ const opt=document.createElement('option'); opt.value=s; opt.textContent=s; sel.appendChild(opt); });
+  }
+
+  // apply theme mapping similar to existing applyTheme but also save
+  function applyTheme(name){
+    const map = { ocean:{bg:'linear-gradient(135deg,#06b6d4,#0ea5e9)',accent:'#0ea5e9'}, sunset:{bg:'linear-gradient(135deg,#ff7a59,#f97316)',accent:'#fb923c'}, forest:{bg:'linear-gradient(135deg,#16a34a,#4ade80)',accent:'#22c55e'}, cyberpunk:{bg:'linear-gradient(135deg,#a78bfa,#06b6d4)',accent:'#8b5cf6'}, sakura:{bg:'linear-gradient(135deg,#ffb7c5,#ff77a9)',accent:'#fb7185'} };
+    const t = map[name] || map.ocean;
+    document.body.style.background = t.bg;
+    document.documentElement.style.setProperty('--accent', t.accent);
+    // set select if present
+    const sel = $id('theme'); if(sel) sel.value = name;
+    // save to localStorage for persistence
+    localStorage.setItem('fe_theme', name);
+  }
+
+  // show small temporary toast
+  function showTempToast(msg, timeout=1600){
+    const t = document.createElement('div'); t.className='enh-toast'; t.innerText=msg; document.body.appendChild(t);
+    setTimeout(()=> t.style.opacity='0.0', timeout-300);
+    setTimeout(()=> t.remove(), timeout);
+  }
+
+  // Wrap existing endSession to add cute chime and nicer toast when success
+  function wrapEndSession(){
+    if(typeof window._endSessionWrapped !== 'undefined') return;
+    if(typeof window.endSession !== 'function') return;
+    const orig = window.endSession;
+    window.endSession = function(success){
+      try{ orig.apply(this, arguments); }catch(e){ try{ orig(success); }catch(e){} }
+      if(success){
+        try{ playCuteChime(); }catch(e){};
+      }
+    };
+    window._endSessionWrapped = true;
+  }
+
+  // Initialize on DOM ready
+  document.addEventListener('DOMContentLoaded', ()=>{
+    injectToolbar();
+    loadExtraSubjects();
+    // apply saved theme
+    const saved = localStorage.getItem('fe_theme') || (window.currentUser && window.currentUser.theme) || 'ocean';
+    applyTheme(saved);
+    // wrap endSession
+    wrapEndSession();
+    // if there's an audio-complete element, also add click to test
+  });
+
+  // expose for debugging
+  window.playCuteChime = playCuteChime;
+  window.enhApplyTheme = applyTheme;
+})();
+</script>
+
+<audio id="audio-bell" src="https://actions.google.com/sounds/v1/alarms/medium_bell_ringing.ogg"></audio>
+</body>
+</html>
